@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>JPG to PDF Tool</title>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+<link rel="stylesheet"
+href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.1/cropper.min.css"/>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.1/cropper.min.js"></script>
+
+<style>
+
+body{
+margin:0;
+font-family:Arial;
+background:#f4f4f4;
+}
+
+/* Upload */
+
+.upload{
+height:100vh;
+display:flex;
+flex-direction:column;
+justify-content:center;
+align-items:center;
+text-align:center;
+border:3px dashed transparent;
+}
+
+.upload.drag{
+border-color:#e53935;
+background:#fff3f3;
+}
+
+.select{
+background:#e53935;
+color:white;
+padding:20px 70px;
+border-radius:12px;
+font-size:22px;
+border:none;
+cursor:pointer;
+}
+
+/* Editor */
+
+.editor{
+display:none;
+height:100vh;
+}
+
+.container{
+display:flex;
+height:100%;
+}
+
+/* Grid */
+
+.grid{
+flex:3;
+padding:25px;
+display:grid;
+grid-template-columns:repeat(4,1fr);
+gap:20px;
+overflow:auto;
+}
+
+.card{
+background:white;
+padding:10px;
+border-radius:10px;
+box-shadow:0 2px 6px rgba(0,0,0,0.1);
+position:relative;
+cursor:grab;
+}
+
+.card img{
+width:100%;
+height:150px;
+object-fit:cover;
+border-radius:6px;
+}
+
+.tools{
+position:absolute;
+top:5px;
+right:5px;
+display:flex;
+gap:5px;
+}
+
+.tools button{
+border:none;
+background:#eee;
+border-radius:50%;
+width:28px;
+height:28px;
+cursor:pointer;
+}
+
+/* Add Button */
+
+.add{
+position:fixed;
+top:30px;
+right:380px;
+background:#e53935;
+color:white;
+border:none;
+width:50px;
+height:50px;
+border-radius:50%;
+font-size:26px;
+cursor:pointer;
+}
+
+/* Options */
+
+.options{
+flex:1;
+background:white;
+padding:30px;
+border-left:2px solid #eee;
+}
+
+.optionbox{
+display:flex;
+gap:10px;
+margin-bottom:20px;
+}
+
+.opt{
+flex:1;
+padding:15px;
+background:#eee;
+border-radius:8px;
+text-align:center;
+cursor:pointer;
+border:2px solid transparent;
+}
+
+.opt.active{
+border-color:#e53935;
+color:#e53935;
+}
+
+.convert{
+background:#e53935;
+color:white;
+border:none;
+width:100%;
+padding:18px;
+border-radius:10px;
+font-size:18px;
+cursor:pointer;
+}
+
+/* Crop */
+
+.modal{
+display:none;
+position:fixed;
+top:0;
+left:0;
+width:100%;
+height:100%;
+background:rgba(0,0,0,0.7);
+justify-content:center;
+align-items:center;
+}
+
+.modal-content{
+background:white;
+padding:20px;
+}
+
+</style>
+</head>
+
+<body>
+
+<input type="file" id="fileInput" multiple hidden>
+
+<div class="upload" id="upload">
+
+<h1>JPG to PDF</h1>
+
+<p>Convert JPG images to PDF in seconds</p>
+
+<button class="select" onclick="fileInput.click()">
+Select JPG images
+</button>
+
+<p>or drag images here</p>
+
+</div>
+
+<div class="editor" id="editor">
+
+<button class="add" onclick="fileInput.click()">+</button>
+
+<div class="container">
+
+<div class="grid" id="grid"></div>
+
+<div class="options">
+
+<h2>Image to PDF options</h2>
+
+<h4>Orientation</h4>
+
+<div class="optionbox">
+
+<div class="opt active" onclick="setOrientation('portrait',this)">
+Portrait
+</div>
+
+<div class="opt" onclick="setOrientation('landscape',this)">
+Landscape
+</div>
+
+</div>
+
+<h4>Margin</h4>
+
+<div class="optionbox">
+
+<div class="opt active" onclick="setMargin(0,this)">No margin</div>
+
+<div class="opt" onclick="setMargin(10,this)">Small</div>
+
+<div class="opt" onclick="setMargin(20,this)">Big</div>
+
+</div>
+
+<button class="convert" onclick="convertPDF()">
+Convert to PDF
+</button>
+
+</div>
+
+</div>
+
+</div>
+
+<div class="modal" id="cropModal">
+
+<div class="modal-content">
+
+<img id="cropImage" style="max-width:500px">
+
+<br><br>
+
+<button onclick="applyCrop()">Apply Crop</button>
+
+</div>
+
+</div>
+
+<script>
+
+const fileInput=document.getElementById("fileInput");
+const upload=document.getElementById("upload");
+const editor=document.getElementById("editor");
+const grid=document.getElementById("grid");
+
+let images=[];
+let orientation="portrait";
+let margin=0;
+
+let cropper;
+let cropIndex;
+
+/* Upload */
+
+fileInput.addEventListener("change",()=>handleFiles(fileInput.files));
+
+function handleFiles(files){
+
+upload.style.display="none";
+editor.style.display="block";
+
+for(let file of files){
+if(file.type.startsWith("image/")){
+images.push(file);
+}
+}
+
+render();
+
+}
+
+/* Drag Upload */
+
+upload.addEventListener("dragover",e=>{
+e.preventDefault();
+upload.classList.add("drag");
+});
+
+upload.addEventListener("dragleave",()=>upload.classList.remove("drag"));
+
+upload.addEventListener("drop",e=>{
+e.preventDefault();
+upload.classList.remove("drag");
+handleFiles(e.dataTransfer.files);
+});
+
+/* Render */
+
+function render(){
+
+grid.innerHTML="";
+
+images.forEach((file,i)=>{
+
+const url=URL.createObjectURL(file);
+
+const div=document.createElement("div");
+div.className="card";
+div.draggable=true;
+
+div.innerHTML=`
+
+<img src="${url}">
+
+<div class="tools">
+
+<button onclick="rotate(${i})">⟳</button>
+<button onclick="crop(${i})">✂</button>
+<button onclick="removeImg(${i})">✕</button>
+
+</div>
+
+`;
+
+div.addEventListener("dragstart",e=>{
+e.dataTransfer.setData("index",i);
+});
+
+div.addEventListener("dragover",e=>e.preventDefault());
+
+div.addEventListener("drop",e=>{
+
+const from=e.dataTransfer.getData("index");
+const to=i;
+
+[images[from],images[to]]=[images[to],images[from]];
+
+render();
+
+});
+
+grid.appendChild(div);
+
+});
+
+}
+
+/* Rotate */
+
+function rotate(i){
+
+const file=images[i];
+const img=new Image();
+
+img.src=URL.createObjectURL(file);
+
+img.onload=function(){
+
+const canvas=document.createElement("canvas");
+const ctx=canvas.getContext("2d");
+
+canvas.width=img.height;
+canvas.height=img.width;
+
+ctx.translate(canvas.width/2,canvas.height/2);
+ctx.rotate(Math.PI/2);
+
+ctx.drawImage(img,-img.width/2,-img.height/2);
+
+canvas.toBlob(blob=>{
+
+images[i]=new File([blob],file.name);
+render();
+
+});
+
+};
+
+}
+
+/* Delete */
+
+function removeImg(i){
+
+images.splice(i,1);
+render();
+
+}
+
+/* Crop */
+
+function crop(i){
+
+cropIndex=i;
+
+const url=URL.createObjectURL(images[i]);
+
+const image=document.getElementById("cropImage");
+
+image.src=url;
+
+document.getElementById("cropModal").style.display="flex";
+
+setTimeout(()=>{
+cropper=new Cropper(image,{viewMode:1});
+},100);
+
+}
+
+function applyCrop(){
+
+const canvas=cropper.getCroppedCanvas();
+
+canvas.toBlob(blob=>{
+
+images[cropIndex]=new File([blob],"cropped.jpg");
+
+render();
+
+});
+
+cropper.destroy();
+
+document.getElementById("cropModal").style.display="none";
+
+}
+
+/* Options */
+
+function setOrientation(o,el){
+
+orientation=o;
+
+document.querySelectorAll(".opt").forEach(c=>c.classList.remove("active"));
+
+el.classList.add("active");
+
+}
+
+function setMargin(m,el){
+
+margin=m;
+
+document.querySelectorAll(".optionbox:nth-of-type(2) .opt")
+.forEach(c=>c.classList.remove("active"));
+
+el.classList.add("active");
+
+}
+
+/* Convert */
+
+async function convertPDF(){
+
+const { jsPDF } = window.jspdf;
+
+const pageSize = orientation === "landscape" ? [297,210] : [210,297];
+
+const pdf=new jsPDF({
+orientation:orientation,
+unit:"mm",
+format:pageSize
+});
+
+for(let i=0;i<images.length;i++){
+
+const reader=new FileReader();
+
+await new Promise(resolve=>{
+
+reader.onload=e=>{
+
+const img=new Image();
+img.src=e.target.result;
+
+img.onload=()=>{
+
+let pageWidth=pdf.internal.pageSize.getWidth();
+let pageHeight=pdf.internal.pageSize.getHeight();
+
+let usableWidth=pageWidth-margin*2;
+let usableHeight=pageHeight-margin*2;
+
+let imgWidth=usableWidth;
+let imgHeight=(img.height*imgWidth)/img.width;
+
+if(imgHeight>usableHeight){
+
+imgHeight=usableHeight;
+imgWidth=(img.width*imgHeight)/img.height;
+
+}
+
+if(i!==0) pdf.addPage();
+
+let x=(pageWidth-imgWidth)/2;
+let y=(pageHeight-imgHeight)/2;
+
+pdf.addImage(img,"JPEG",x,y,imgWidth,imgHeight);
+
+resolve();
+
+};
+
+};
+
+reader.readAsDataURL(images[i]);
+
+});
+
+}
+
+pdf.save("images.pdf");
+
+}
+
+</script>
+
+</body>
+</html>
+
